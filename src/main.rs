@@ -106,7 +106,9 @@ async fn serve() -> Result<()> {
             .map(PathBuf::from),
         max_backup_age_hours: env("WHATSAPP_BACKUP_MAX_AGE_HOURS", "26").parse()?,
     });
-    let whatsapp = whatsapp::Client::new(access_token, phone_number_id);
+    // Optional: without it, the profile picture can't be changed.
+    let app_id = std::env::var("WHATSAPP_APP_ID").ok();
+    let whatsapp = whatsapp::Client::new(access_token, phone_number_id, app_id);
     tracing::info!(
         contacts = ?contacts.names(),
         forwarding = agent.is_some(),

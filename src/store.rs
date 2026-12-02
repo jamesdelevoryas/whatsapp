@@ -21,13 +21,14 @@ CREATE TABLE IF NOT EXISTS messages (
   error     TEXT,              -- why delivery failed
   source    TEXT,              -- outgoing only: the client that sent it
   reply_to  TEXT,              -- the message this one quotes
-  read_at   TEXT               -- incoming only: when it was marked read
+  read_at   TEXT,              -- incoming only: when it was marked read
+  media_id  TEXT               -- incoming media only: WhatsApp's ID, to download it
 );
 CREATE INDEX IF NOT EXISTS messages_contact_at ON messages (contact, at);
 ";
 
 // Columns added after the first release, for databases created before them.
-const ADDED_COLUMNS: [&str; 2] = ["reply_to", "read_at"];
+const ADDED_COLUMNS: [&str; 3] = ["reply_to", "read_at", "media_id"];
 
 const COLUMNS: &str = "id, direction, kind, text, at, status, status_at, error, reply_to";
 
@@ -71,6 +72,14 @@ pub struct Incoming<'a> {
     pub text: Option<&'a str>,
     pub at: String,
     pub reply_to: Option<&'a str>,
+    pub media_id: Option<&'a str>,
+}
+
+/// An incoming message's media, for downloading it.
+pub struct Media {
+    pub kind: String,
+    /// Absent for text, and for media logged before media IDs were kept.
+    pub media_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -117,8 +126,9 @@ impl Store {
         let changed = self
             .conn()?
             .execute(
-                "INSERT OR IGNORE INTO messages (id, contact, direction, kind, text, at, reply_to) \
-                 VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6)",
+                "INSERT OR IGNORE INTO messages \
+                 (id, contact, direction, kind, text, at, reply_to, media_id) \
+                 VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6, ?7)",
                 vec![
                     Value::Text(m.id.to_string()),
                     Value::Text(m.contact.to_string()),
@@ -126,6 +136,7 @@ impl Store {
                     opt_text(m.text),
                     Value::Text(m.at),
                     opt_text(m.reply_to),
+                    opt_text(m.media_id),
                 ],
             )
             .await?;
@@ -264,6 +275,24 @@ impl Store {
             Some(row) => Ok(Some(row_to_message(&row)?)),
             None => Ok(None),
         }
+    }
+
+    /// The incoming message `id`'s media, if it's an incoming message.
+    pub async fn media(&self, id: &str) -> Result<Option<Media>> {
+        let mut rows = self
+            .conn()?
+            .query(
+                "SELECT kind, media_id FROM messages WHERE id = ?1 AND direction = 'in'",
+                vec![Value::Text(id.to_string())],
+            )
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(None);
+        };
+        Ok(Some(Media {
+            kind: required(&row, 0)?,
+            media_id: text(&row, 1)?,
+        }))
     }
 
     /// How many of `contact`'s messages haven't been marked read.
@@ -500,7 +529,31 @@ mod tests {
             text: Some(text),
             at: at.to_string(),
             reply_to: None,
+            media_id: None,
         }
+    }
+
+    #[tokio::test]
+    async fn keeps_media_ids_of_incoming_media() -> Result<()> {
+        let s = store().await;
+        let photo = Incoming {
+            kind: "image",
+            text: None,
+            media_id: Some("m1"),
+            ..incoming("p", "", "2026-12-02T10:00:00Z")
+        };
+        s.record_incoming(photo).await?;
+        s.record_incoming(incoming("t", "hi", "2026-12-02T10:00:01Z"))
+            .await?;
+        s.record_outgoing("o", "15551234567", "hello", None, "test")
+            .await?;
+        let media = s.media("p").await?.unwrap();
+        assert_eq!(media.kind, "image");
+        assert_eq!(media.media_id.as_deref(), Some("m1"));
+        assert_eq!(s.media("t").await?.unwrap().media_id, None);
+        // Only incoming messages count.
+        assert!(s.media("o").await?.is_none());
+        Ok(())
     }
 
     #[tokio::test]

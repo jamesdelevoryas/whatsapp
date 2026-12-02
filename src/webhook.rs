@@ -134,6 +134,8 @@ pub async fn receive(
         let text = message["text"]["body"].as_str();
         // Set when the contact quoted a message in their reply.
         let reply_to = message["context"]["id"].as_str();
+        // Media messages carry their media under a key named for the kind.
+        let media_id = message[kind]["id"].as_str();
         let at = message["timestamp"]
             .as_str()
             .and_then(store::from_unix)
@@ -145,6 +147,7 @@ pub async fn receive(
             text,
             at,
             reply_to,
+            media_id,
         };
         match w.store.record_incoming(incoming).await {
             Ok(true) => {}

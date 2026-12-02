@@ -8,6 +8,12 @@ things:
   used to spam strangers. `whatsapp_conversations()` lists conversations (unread count, last message, and whether
   the 24-hour window for free-form messages is open), `whatsapp_history(contact, limit, before)` pages through one,
   and `whatsapp_typing(contact)` shows the contact "typing…" while a reply is being prepared.
+- **Its own profile:** `whatsapp_profile()` reads the number's display name (and the review status of any requested
+  change), about text, and picture. `whatsapp_set_profile_picture(message_id | url)` changes the picture, from an image
+  a contact sent or a public https JPEG/PNG; links are fetched only from public addresses, without redirects, up to
+  5 MB, since the server sits on a private network. `whatsapp_request_display_name(name)` asks Meta for a new display
+  name; Meta reviews it first, allows 10 requests per 30 days, and after approval the number must be re-registered
+  (`POST /<phone number ID>/register` with its PIN) within 14 days.
 - **Read receipts:** a contact's messages are marked read (blue ticks) once the agent has them, or when a client
   reads the newest page of the conversation.
 - **Receive:** a webhook for incoming messages. It checks Meta's `X-Hub-Signature-256`, drops messages from anyone
@@ -18,7 +24,8 @@ things:
 The Cloud API keeps no history you can query: incoming messages reach the webhook once, and sent messages exist only
 in your own record. So the relay logs every message to and from its contacts, plus delivery statuses (sent,
 delivered, read, failed) for what it sent, in an embedded [Turso](https://github.com/tursodatabase/turso) database.
-Media messages are logged by kind only, without content.
+Media messages are logged by kind and WhatsApp's media ID only, without content (Meta keeps the media for about
+30 days, which is how a contact's photo can become the profile picture).
 
 The agent never talks to WhatsApp directly; it only sees incoming messages and MCP tools.
 
@@ -42,6 +49,7 @@ Environment (`.env`, untracked):
 | `WHATSAPP_APP_SECRET` | the Meta app's secret, for webhook signatures |
 | `WHATSAPP_VERIFY_TOKEN` | any random string; entered in the webhook setup form |
 | `WHATSAPP_AGENT_URL`, `WHATSAPP_AGENT_TOKEN` | where to forward incoming messages; unset means log only |
+| `WHATSAPP_APP_ID` | the Meta app's ID, for uploading a profile picture; unset means the picture can't be changed |
 
 `WHATSAPP_DB` (default `whatsapp.db`), `WHATSAPP_TOKENS` (default `tokens`), `WHATSAPP_ADDR` (default
 `127.0.0.1:8751`), `WHATSAPP_ALLOWED_HOSTS` (default localhost), and `WHATSAPP_DISK_MAX_PERCENT` (default 85)
